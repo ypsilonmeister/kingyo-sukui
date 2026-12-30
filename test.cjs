@@ -77,3 +77,41 @@ freshTank();bag(1);run('mix(16);mix(16)');assert.equal(run('state.adapt'),16);
 run('start()');assert.equal(run('state.catch.length'),0);assert.equal(run('state.paper'),100);assert.equal(run('state.spare'),1);
 
 console.log('ok: 欲張りの曲線 4匹空き='+curve.join(',')+' / 2匹空き='+curve2.join(','));
+
+// v0.3: 個性ごとの最短救助の違い、酸素込みの共通判定、記録の持ち越し
+function chooseProfile(i,healthy,weak=1){game=boot();run('state.year='+(i+1));bag(healthy,weak);assert.equal(run('state.profile'),i);}
+const recipes=[];
+for(let len=1;len<=7;len++)for(let bits=0;bits<2**len;bits++)recipes.push(Array.from({length:len},(_,i)=>bits&(1<<i)?'B':'S').join(''));
+const report=[];
+for(let i=0;i<3;i++){
+  const wins=[];
+  for(const recipe of recipes){chooseProfile(i,0);if(mix(recipe)===1)wins.push(recipe);}
+  assert.ok(wins.length);
+  assert.ok(!wins.some(r=>r.length===1));
+  const min=Math.min(...wins.map(r=>r.length));
+  const fast=wins.filter(r=>r.length===min);
+  // 元気な3匹も一緒に救えるレシピが存在する。
+  const full=[];
+  for(const recipe of wins){chooseProfile(i,3);if(mix(recipe,2.9)===4)full.push(recipe);}
+  assert.ok(full.length,'mixed rescue possible for profile '+i);
+  report.push({profile:i,fast,full:full.slice(0,5)});
+}
+assert.equal(new Set(report.map(x=>String(x.fast))).size,3);
+console.log('profiles',JSON.stringify(report));
+// 酸素不足で旧UIなら緑だった状態。新UIと実判定は一致。
+chooseProfile(0,3);wait(32);run('mix(16)');assert.equal(run('rescuePlan().weakReady'),false);
+assert.match(el('releasePrediction').textContent,/弱った子は水合わせ不足/);assert.equal(el('vital').className,'danger');
+let predicted=run('rescuePlan().rescued.length');run('finish()');assert.equal(saved(),predicted);
+chooseProfile(0,3);for(const a of [36,16,16,16,16]){run('mix('+a+')');if(run('state.adapt')<100)wait(2.9);}
+assert.equal(run('rescuePlan().rescued.length'),4);assert.match(el('releasePrediction').textContent,/4 \/ 4/);assert.equal(el('vital').className,'');run('finish()');assert.equal(saved(),4);assert.equal(run('state.types.length'),1);assert.equal(run('state.types[0]'),0);
+game=boot(game.store);assert.equal(run('state.types.length'),1);assert.equal(run('state.types[0]'),0);
+game=boot({'kingyo-save': JSON.stringify({year:4,total:9,tank:[{color:'#e05e54',age:1}],types:[0,0,1,8,'2',null]})});assert.deepEqual(Array.from(run('state.types')),[0,1]);assert.equal(run('state.total'),9);
+console.log('v0.3 profiles, oxygen/marker, prediction, persistence passed');
+// 水合わせ量の条件を満たしても、酸素損失で白線が上がる（旧表示が誤って緑になる条件）。
+chooseProfile(0,3);wait(34);run('mix(36)');wait(2.4);run('mix(16)');
+assert.ok(run('state.adapt>=profile().min&&state.vital>100-state.adapt'));
+assert.ok(run('state.vital<=rescuePlan().weakNeed&&state.ox<28'));
+assert.equal(el('vital').className,'danger');
+assert.match(el('releasePrediction').textContent,/弱った子は体力不足/);
+const before=run('rescuePlan().rescued.length');run('finish()');assert.equal(saved(),before);
+console.log('oxygen-only white-line regression passed');
